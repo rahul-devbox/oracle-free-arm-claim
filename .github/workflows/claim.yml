@@ -22,12 +22,13 @@ jobs:
       OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
       SUPPRESS_LABEL_WARNING: "True"
       OCI_TENANCY: ${{ secrets.OCI_TENANCY_OCID }}
-      MAX_ATTEMPTS: "320"
+      RUN_MINUTES: "300"   # well under the 345-min job limit (setup + start check included)
       WAIT: "60"
     steps:
       - uses: actions/checkout@v7
 
       - name: Check secrets
+        id: secrets
         run: |
           for v in OCI_USER_OCID OCI_TENANCY_OCID OCI_FINGERPRINT OCI_PRIVATE_KEY; do
             [ -n "${!v}" ] || { echo "Missing secret $v"; exit 1; }
@@ -72,25 +73,42 @@ jobs:
         run: |
           code=0
           bash ./claim-a1.sh || code=$?
-          [ "$code" = 3 ] && exit 0   # no capacity yet: normal, next run retries
+          [ "$code" = 3 ] && exit 0   # not yet (no capacity / Oracle hiccup): next run retries
           exit "$code"
 
       - name: Stop retrying and notify
         if: steps.claim.outputs.created == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          SIZE: ${{ steps.claim.outputs.size || '2 OCPU / 12 GB' }}
         run: |
-          gh issue create --repo "$GITHUB_REPOSITORY" \
-            --title "Oracle free ARM server is ready" \
-            --body "The A1 Flex server (${{ steps.claim.outputs.size || '2 OCPU / 12 GB' }}) exists in Oracle Cloud (Mumbai). Find its public IP under Compute > Instances. This workflow has been disabled." || true
+          T="Oracle free ARM server is ready"
+          if [ -z "$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search "$T in:title" --json number --jq '.[0].number')" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$T"               --body "The A1 Flex server ($SIZE) exists in Oracle Cloud (Mumbai). Find its public IP under Compute > Instances. This workflow has been disabled." || true
+          fi
           gh workflow disable claim.yml --repo "$GITHUB_REPOSITORY"
+
+      - name: Flag a problem (keeps retrying)
+        if: steps.claim.outputs.attention != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSG: ${{ steps.claim.outputs.attention }}
+        run: |
+          T="Oracle claim needs attention"
+          if [ -z "$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$T in:title" --json number --jq '.[0].number')" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$T" --body "$MSG (The claim keeps retrying; close this issue once fixed.)" || true
+          fi
 
       - name: Remove key
         if: always()
         run: rm -rf ~/.oci
 
       - name: Start the next run (no server yet)
-        if: success() && steps.claim.outputs.created != 'true'
+        # Runs after failures too (only a manual cancel or missing secrets stop the chain).
+        if: ${{ !cancelled() && steps.secrets.outcome == 'success' && steps.claim.outputs.created != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run claim.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          [ "$JOB_STATUS" = success ] || sleep 120   # avoid a fast loop if something keeps failing
+          gh workflow run claim.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
