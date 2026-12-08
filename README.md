@@ -4,7 +4,7 @@ Keeps asking Oracle Cloud (Mumbai) for the Always Free **VM.Standard.A1.Flex** s
 (2 OCPU / 12 GB RAM, Ubuntu 24.04, 100 GB disk) until capacity is free, then stops.
 
 - `claim-a1.sh` — the script. Reuses the `igpt-vcn` network and never creates a second server.
-- `.github/workflows/claim.yml` — runs it every 5 minutes (4 tries per run). When the server
+- `.github/workflows/claim.yml` — keeps trying once a minute (each run lasts ~5.5 h; a new run starts every 30 min if none is going). When the server
   exists it opens an issue and disables itself.
 
 ## Secrets (Settings → Secrets and variables → Actions)

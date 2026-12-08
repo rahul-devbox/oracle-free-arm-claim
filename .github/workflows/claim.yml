@@ -2,7 +2,7 @@ name: Claim Oracle free ARM server
 
 on:
   schedule:
-    - cron: "*/5 * * * *"   # every 5 minutes (GitHub may delay scheduled runs)
+    - cron: "*/30 * * * *"  # starts a run if none is going (each run retries ~5.5 h)
   workflow_dispatch:
 
 permissions:
@@ -17,12 +17,12 @@ concurrency:
 jobs:
   claim:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 345
     env:
       OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
       SUPPRESS_LABEL_WARNING: "True"
       OCI_TENANCY: ${{ secrets.OCI_TENANCY_OCID }}
-      MAX_ATTEMPTS: "4"
+      MAX_ATTEMPTS: "320"
       WAIT: "60"
     steps:
       - uses: actions/checkout@v7
