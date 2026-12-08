@@ -22,6 +22,13 @@ mask() { [ -n "${GITHUB_ACTIONS:-}" ] && [ -n "${1:-}" ] && echo "::add-mask::$1
 done_ok() { [ -n "${GITHUB_OUTPUT:-}" ] && echo "created=true" >> "$GITHUB_OUTPUT"; exit 0; }
 mask "$C"
 
+# Fail fast (with the real error) if Oracle login does not work.
+if ! AUTH=$(oci iam availability-domain list -c "$C" --query 'data[0].name' --raw-output 2>&1); then
+  echo "Oracle login failed:"
+  echo "$AUTH" | grep -v '^Warning' | sed -E 's/ocid1\.[A-Za-z0-9._-]+/ocid1.***/g' | tail -8
+  exit 1
+fi
+
 # Stop if the server already exists (never create two).
 EXISTING=$(q compute instance list -c "$C" --display-name "$NAME" \
   --query 'data[?"lifecycle-state"!=`TERMINATED`] | [0].id')

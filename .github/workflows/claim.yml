@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 10
     env:
       OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
+      SUPPRESS_LABEL_WARNING: "True"
       OCI_TENANCY: ${{ secrets.OCI_TENANCY_OCID }}
       MAX_ATTEMPTS: "4"
       WAIT: "60"
