@@ -2,7 +2,7 @@ name: Claim Oracle free ARM server
 
 on:
   schedule:
-    - cron: "*/30 * * * *"  # starts a run if none is going (each run retries ~5.5 h)
+    - cron: "17,47 * * * *"  # backup starter; off the busy top of the hour
   workflow_dispatch:
 
 permissions:
@@ -88,3 +88,9 @@ jobs:
       - name: Remove key
         if: always()
         run: rm -rf ~/.oci
+
+      - name: Start the next run (no server yet)
+        if: success() && steps.claim.outputs.created != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run claim.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
