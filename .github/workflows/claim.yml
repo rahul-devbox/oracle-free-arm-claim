@@ -23,7 +23,7 @@ jobs:
       SUPPRESS_LABEL_WARNING: "True"
       OCI_TENANCY: ${{ secrets.OCI_TENANCY_OCID }}
       RUN_MINUTES: "300"   # well under the 345-min job limit (setup + start check included)
-      WAIT: "60"
+      WAIT: "90"   # Oracle allows about one launch per ~90 s; faster just returns TooManyRequests
     steps:
       - uses: actions/checkout@v7
 
