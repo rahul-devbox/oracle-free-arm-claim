@@ -48,8 +48,14 @@ jobs:
           OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
         run: |
           mkdir -p ~/.oci
-          printf '%s\n' "$OCI_PRIVATE_KEY" > ~/.oci/key.pem
+          # Repair common paste damage: CRLF, surrounding spaces, PEM squashed onto one line.
+          key=$(printf '%s' "$OCI_PRIVATE_KEY" | tr -d '\r' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+          kind=$(printf '%s' "$key" | grep -oE 'BEGIN ([A-Z]+ )?PRIVATE KEY' | head -1 | sed 's/^BEGIN //')
+          kind=${kind:-PRIVATE KEY}
+          body=$(printf '%s' "$key" | sed -E 's/-----(BEGIN|END) ([A-Z]+ )?PRIVATE KEY-----//g' | tr -d ' \n\t')
+          printf -- '-----BEGIN %s-----\n%s\n-----END %s-----\n' "$kind" "$(printf '%s' "$body" | fold -w64)" "$kind" > ~/.oci/key.pem
           chmod 600 ~/.oci/key.pem
+          echo "Key check: header_found=$(printf '%s' "$key" | grep -c 'BEGIN .*PRIVATE KEY') footer_found=$(printf '%s' "$key" | grep -c 'END .*PRIVATE KEY') body_chars=${#body} valid=$(openssl pkey -in ~/.oci/key.pem -noout >/dev/null 2>&1 && echo yes || echo no)"
           cat > ~/.oci/config <<EOF
           [DEFAULT]
           user=$OCI_USER_OCID
