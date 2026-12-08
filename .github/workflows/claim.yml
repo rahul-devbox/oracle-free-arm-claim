@@ -82,7 +82,7 @@ jobs:
         run: |
           gh issue create --repo "$GITHUB_REPOSITORY" \
             --title "Oracle free ARM server is ready" \
-            --body "The A1 Flex server (2 OCPU / 12 GB) exists in Oracle Cloud (Mumbai). Find its public IP under Compute > Instances. This workflow has been disabled." || true
+            --body "The A1 Flex server (${{ steps.claim.outputs.size || '2 OCPU / 12 GB' }}) exists in Oracle Cloud (Mumbai). Find its public IP under Compute > Instances. This workflow has been disabled." || true
           gh workflow disable claim.yml --repo "$GITHUB_REPOSITORY"
 
       - name: Remove key

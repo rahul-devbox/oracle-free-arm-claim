@@ -10,6 +10,9 @@ set -u
 NAME="${NAME:-interviewgpt-web}"
 OCPUS="${OCPUS:-2}"          # Always Free max (2026): 2 OCPU
 MEM="${MEM:-12}"             # Always Free max (2026): 12 GB
+# Sizes to alternate between ("OCPU:GB"). Smaller slots free up more often; a 1/6 server
+# can be resized to 2/12 later for free.
+SIZES="${SIZES:-$OCPUS:$MEM 1:6}"
 BOOT_GB="${BOOT_GB:-100}"    # of the 200 GB free block storage
 WAIT="${WAIT:-60}"           # seconds between attempts (lower = rate-limit errors)
 MAX_ATTEMPTS="${MAX_ATTEMPTS:-0}"  # 0 = keep trying forever
@@ -70,10 +73,13 @@ echo "Image:   $IMG"
 echo "ADs:     $ADS"
 [ -n "$SUBNET" ] && [ "$SUBNET" != "null" ] && [ -n "$IMG" ] && [ "$IMG" != "null" ] || { echo "Setup failed"; exit 1; }
 
+set -- $SIZES; NSIZES=$#
 n=0
 while true; do
   for AD in $ADS; do
     n=$((n+1))
+    i=$(( (n-1) % NSIZES + 1 )); eval "SZ=\${$i}"
+    OCPUS=${SZ%%:*}; MEM=${SZ##*:}
     OUT=$(oci --no-retry compute instance launch -c "$C" --availability-domain "$AD" \
       --shape VM.Standard.A1.Flex --shape-config "{\"ocpus\":$OCPUS,\"memoryInGBs\":$MEM}" \
       --image-id "$IMG" --subnet-id "$SUBNET" --assign-public-ip true \
@@ -82,7 +88,8 @@ while true; do
     if echo "$OUT" | grep -q '"lifecycle-state"'; then
       ID=$(echo "$OUT" | grep -m1 '"id": "ocid1.instance' | cut -d'"' -f4)
       mask "$ID"
-      echo "$(date '+%F %T') SUCCESS after $n attempts: $ID"
+      echo "$(date '+%F %T') SUCCESS after $n attempts ($OCPUS OCPU / $MEM GB): $ID"
+      [ -n "${GITHUB_OUTPUT:-}" ] && echo "size=$OCPUS OCPU / $MEM GB" >> "$GITHUB_OUTPUT"
       echo "Waiting for public IP..."
       sleep 90
       IP=$(q compute instance list-vnics --instance-id "$ID" --query 'data[0]."public-ip"')
@@ -91,7 +98,7 @@ while true; do
     fi
     MSG=$(echo "$OUT" | grep -oE 'Out of host capacity|TooManyRequests|LimitExceeded|"message": "[^"]*"' | head -1)
     [ -z "$MSG" ] && MSG=$(echo "$OUT" | tail -1 | sed -E 's/ocid1\.[A-Za-z0-9._-]+/ocid1.***/g' | cut -c1-160)
-    echo "$(date '+%F %T') try $n: $MSG"
+    echo "$(date '+%F %T') try $n [$OCPUS/$MEM]: $MSG"
     case "$MSG" in *LimitExceeded*) echo "Free limit reached (server may already exist). Stopping."; exit 1;; esac
     if [ "$MAX_ATTEMPTS" -gt 0 ] && [ "$n" -ge "$MAX_ATTEMPTS" ]; then
       echo "No capacity yet after $n attempts. Will try again on the next run."; exit 3
