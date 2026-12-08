@@ -1,0 +1,83 @@
+name: Claim Oracle free ARM server
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # every 5 minutes (GitHub may delay scheduled runs)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write   # to disable this workflow once the server exists
+  issues: write    # to open a "server created" issue (emails you)
+
+concurrency:
+  group: claim
+  cancel-in-progress: false
+
+jobs:
+  claim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
+      OCI_TENANCY: ${{ secrets.OCI_TENANCY_OCID }}
+      MAX_ATTEMPTS: "4"
+      WAIT: "60"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check secrets
+        run: |
+          for v in OCI_USER_OCID OCI_TENANCY_OCID OCI_FINGERPRINT OCI_PRIVATE_KEY; do
+            [ -n "${!v}" ] || { echo "Missing secret $v"; exit 1; }
+          done
+        env:
+          OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+
+      - name: Install OCI CLI
+        run: pipx install oci-cli==3.97.1
+
+      - name: Write OCI config
+        env:
+          OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.oci
+          printf '%s\n' "$OCI_PRIVATE_KEY" > ~/.oci/key.pem
+          chmod 600 ~/.oci/key.pem
+          cat > ~/.oci/config <<EOF
+          [DEFAULT]
+          user=$OCI_USER_OCID
+          fingerprint=$OCI_FINGERPRINT
+          tenancy=$OCI_TENANCY
+          region=ap-mumbai-1
+          key_file=$HOME/.oci/key.pem
+          EOF
+          sed -i 's/^ *//' ~/.oci/config
+          chmod 600 ~/.oci/config
+
+      - name: Try to create the server
+        id: claim
+        run: |
+          code=0
+          bash ./claim-a1.sh || code=$?
+          [ "$code" = 3 ] && exit 0   # no capacity yet: normal, next run retries
+          exit "$code"
+
+      - name: Stop retrying and notify
+        if: steps.claim.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Oracle free ARM server is ready" \
+            --body "The A1 Flex server (2 OCPU / 12 GB) exists in Oracle Cloud (Mumbai). Find its public IP under Compute > Instances. This workflow has been disabled." || true
+          gh workflow disable claim.yml --repo "$GITHUB_REPOSITORY"
+
+      - name: Remove key
+        if: always()
+        run: rm -rf ~/.oci
